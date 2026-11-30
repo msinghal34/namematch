@@ -153,8 +153,8 @@
             <artifactId>maven-gpg-plugin</artifactId>
             <version>3.2.4</version>
             <configuration>
-              <!-- The maintainer's key (public on keyserver.ubuntu.com); gpg-agent asks for its passphrase. -->
-              <keyname>93FFD296FE381B4DB44519C2238AB63F930CA10F</keyname>
+              <!-- The release-only signing key (public on keyserver.ubuntu.com); gpg-agent asks for its passphrase. -->
+              <keyname>D33AFBDC3A9090D2AD6913AA5412022EDA687481</keyname>
             </configuration>
             <executions>
               <execution>
