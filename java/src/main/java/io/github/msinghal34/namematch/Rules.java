@@ -7,12 +7,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * The rule data shared with the Python library: rules.toml, token_freq.tsv and name_gender.tsv,
+ * The rule data shared with the Python library: rules.toml, token_freq.tsv, name_gender.tsv and name_words.tsv,
  * packaged next to this class. Read once.
  */
 final class Rules {
@@ -24,6 +26,8 @@ final class Rules {
     /** How common each name part is, counted over the eAasthi export (1.2 million properties), and how many persons were counted. */
     static final Freq TOKEN_FREQ = loadFreq("token_freq.tsv");
     static final Map<String, String> NAME_GENDER = loadGender();
+    /** Written name words that are real names (in 20 or more eAasthi properties): the typo rule's test. */
+    static final Set<String> NAME_WORDS = loadWords("name_words.tsv");
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> table(String name) {
@@ -106,6 +110,13 @@ final class Rules {
             out.put(f[0], Integer.parseInt(f[1]) > Integer.parseInt(f[2]) ? "m" : "f");
         }
         return Collections.unmodifiableMap(out);
+    }
+
+    private static Set<String> loadWords(String name) {
+        if (read(name) == null) {
+            throw new IllegalStateException(name + " is missing from the namematch jar");
+        }
+        return Collections.unmodifiableSet(new HashSet<>(dataLines(name)));
     }
 
     /**

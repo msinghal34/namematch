@@ -13,7 +13,8 @@ import java.util.List;
  * Command line:
  *
  * <pre>
- * java -jar namematch.jar "NAME A" "NAME B" [any|all_a|all]   score, band and reasons
+ * java -jar namematch.jar [--level relaxed|standard|strict] "NAME A" "NAME B" [any|all_a|all]
+ *                                                             score, band, decision and reasons
  * java -jar namematch.jar --jsonl &lt; pairs.tsv                  one JSON result per line
  * </pre>
  *
@@ -30,13 +31,27 @@ public final class Cli {
             jsonl();
             return;
         }
-        if (args.length < 2 || args.length > 3) {
-            out.println("usage: java -jar namematch.jar \"NAME A\" \"NAME B\" [any|all_a|all]");
+        AcceptLevel level = AcceptLevel.STANDARD;
+        List<String> rest = new java.util.ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--level") && i + 1 < args.length) {
+                level = AcceptLevel.fromId(args[++i]);
+            } else if (args[i].startsWith("--level=")) {
+                level = AcceptLevel.fromId(args[i].substring("--level=".length()));
+            } else {
+                rest.add(args[i]);
+            }
+        }
+        if (rest.size() < 2 || rest.size() > 3) {
+            out.println("usage: java -jar namematch.jar [--level relaxed|standard|strict] \"NAME A\" \"NAME B\" [any|all_a|all]");
             out.println("       java -jar namematch.jar --jsonl < pairs.tsv");
             System.exit(2);
         }
-        MatchResult r = NameMatch.match(args[0], args[1], args.length == 3 ? OwnerMode.fromId(args[2]) : OwnerMode.ANY);
+        MatchResult r = NameMatch.match(rest.get(0), rest.get(1),
+            rest.size() == 3 ? OwnerMode.fromId(rest.get(2)) : OwnerMode.ANY, level);
         out.println("score  " + Py.fixed(r.score(), 3) + "  (" + r.band().id() + ")");
+        out.println((r.isAccepted() ? "accepted" : "not accepted") + " at the " + level.id() + " level ("
+            + Py.fixed(level.line(), 2) + ")");
         out.println("pair   " + r.left() + "  ~  " + r.right());
         for (String reason : r.reasons()) {
             out.println("  - " + reason);

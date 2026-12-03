@@ -41,10 +41,16 @@ class ConformanceTest {
                 String a = c.get("a").getAsString();
                 String b = c.get("b").getAsString();
                 String mode = c.get("owners").getAsString();
-                JsonObject want = c.getAsJsonObject("expected");
+                JsonObject want = c.getAsJsonObject("expected").deepCopy();
+                JsonObject wantAccepted = want.remove("accepted").getAsJsonObject();
                 JsonObject got = JsonParser.parseString(Cli.toJson(NameMatch.match(a, b, OwnerMode.fromId(mode)))).getAsJsonObject();
-                if (!same(want, got)) {
-                    failures.add(String.format("%s | %s | %s%n  python: %s%n  java:   %s", a, b, mode, want, got));
+                JsonObject gotAccepted = new JsonObject();
+                for (AcceptLevel level : AcceptLevel.values()) {
+                    gotAccepted.addProperty(level.id(), NameMatch.match(a, b, OwnerMode.fromId(mode), level).isAccepted());
+                }
+                if (!same(want, got) || !same(wantAccepted, gotAccepted)) {
+                    failures.add(String.format("%s | %s | %s%n  python: %s %s%n  java:   %s %s", a, b, mode, want, wantAccepted,
+                        got, gotAccepted));
                 }
             }
         }
@@ -97,6 +103,6 @@ class ConformanceTest {
 
     @Test
     void versionComesFromTheSharedRules() {
-        assertEquals("0.6.0", NameMatch.VERSION);
+        assertEquals("1.0.0", NameMatch.VERSION);
     }
 }

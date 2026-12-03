@@ -54,9 +54,21 @@ final class Parser {
         final String relation;    // kind of the relation clause: "s/o", "w/o", "bin", "kom", ...
         final String role;        // "owner" or "representative"
         final boolean firm;       // written as "M/s <person name>": a proprietorship
+        final boolean sri;        // a leading Sri / Shri / Sree was dropped as a title (it may be part of the name)
+        final boolean kumari;     // a leading Kumari (Miss) was dropped as a title: the record calls her a girl
 
         Person(List<Token> tokens, List<List<Token>> aliases, List<Token> relative, String gender, String relation,
                String role, boolean firm) {
+            this(tokens, aliases, relative, gender, relation, role, firm, false);
+        }
+
+        Person(List<Token> tokens, List<List<Token>> aliases, List<Token> relative, String gender, String relation,
+               String role, boolean firm, boolean sri) {
+            this(tokens, aliases, relative, gender, relation, role, firm, sri, false);
+        }
+
+        Person(List<Token> tokens, List<List<Token>> aliases, List<Token> relative, String gender, String relation,
+               String role, boolean firm, boolean sri, boolean kumari) {
             this.tokens = tokens;
             this.aliases = aliases;
             this.relative = relative;
@@ -64,6 +76,8 @@ final class Parser {
             this.relation = relation;
             this.role = role;
             this.firm = firm;
+            this.sri = sri;
+            this.kumari = kumari;
         }
 
         List<String> full() {
@@ -124,15 +138,17 @@ final class Parser {
         final List<Person> representatives;
         final boolean placeholder;
         final String script;      // "latin" or "kannada"
+        final boolean repOnly;    // the owner was read from a representative clause, nobody else being named
 
         ParsedName(String raw, List<Person> persons, List<Organisation> orgs, List<Person> representatives,
-                   boolean placeholder, String script) {
+                   boolean placeholder, String script, boolean repOnly) {
             this.raw = raw;
             this.persons = persons;
             this.orgs = orgs;
             this.representatives = representatives;
             this.placeholder = placeholder;
             this.script = script;
+            this.repOnly = repOnly;
         }
 
         boolean empty() {
@@ -159,6 +175,8 @@ final class Parser {
     private static final Set<String> MALE_HON = set(Rules.strings(Rules.RULES, "male_honorifics"));
     /** Title words that are also given names, kept when nothing else is left ("Miss Kumari"). */
     private static final Set<String> TITLE_OR_NAME = set(Arrays.asList("kumari", "baby", "master", "major", "selvi", "chiranjeevi"));
+    /** Of those, the ones that are given names too: Master and Major are only titles (bebi, kumaari: ಬೇಬಿ, ಕುಮಾರಿ). */
+    private static final Set<String> NAME_WORDS = set(Arrays.asList("kumari", "kumaari", "baby", "bebi", "selvi", "chiranjeevi"));
     private static final Set<String> HONORIFICS_ANYWHERE =
         set(Arrays.asList("late", "smt", "mrs", "mr", "dr", "shrimati", "srimati", "smti"));
     static final Set<String> ORG_WORDS = orgWords();
@@ -169,9 +187,20 @@ final class Parser {
     private static final Map<String, String> SPELLED_INITIALS = new HashMap<>();
     private static final Set<String> FILLER =
         set(Arrays.asList("his", "her", "their", "its", "the", "holder", "gpa", "by", "of", "power", "attorney", "agreement", "sale"));
+    /**
+     * Titles that, in the middle of a name, start the next owner: "Mr VIKRAM S Mrs MEGHANA P D". Not sri / shri,
+     * which are also parts of names (Naga Sri Devi), nor ms, which is often the initials M S.
+     */
+    private static final Set<String> OWNER_TITLES = set(Arrays.asList("mr", "mrs", "smt", "smti", "shrimati", "srimati",
+        "shreemati", "sreemathi", "shreemathi", "shrimathi", "sreemati", "miss"));
+    private static final Set<String> KUMARI_WORDS = set(Arrays.asList("kumari", "kumaari", "kum"));
+    private static final Set<String> SRI_WORDS = set(Arrays.asList("sri", "shri", "shree", "sree", "srii"));
+    private static final Set<String> ROLE_WORDS = set(Arrays.asList("occupier", "occupiers", "anubhavadararu", "anubhavadara",
+        "anubhavadar", "anubhavadaru", "minor", "being"));
 
     static {
-        String[] kv = {"em", "m", "en", "n", "es", "s", "el", "l", "aar", "r", "ech", "h", "hech", "h", "jee", "g"};
+        String[] kv = {"em", "m", "en", "n", "es", "s", "el", "l", "aar", "r", "ech", "h", "hech", "h", "jee", "g",
+            "dablyu", "w", "dabalyu", "w", "dablu", "w"};
         for (int k = 0; k < kv.length; k += 2) {
             SPELLED_INITIALS.put(kv[k], kv[k + 1]);
         }
@@ -182,6 +211,8 @@ final class Parser {
     static final String REL = "\u0001rel";
     static final String REP = "\u0001rep";
     static final String ALIAS = "\u0001alias";
+    /** "and" between names: a new owner, except inside a representative clause. */
+    static final String AND = "\u0001and";
 
     private static Set<String> set(List<String> items) {
         return Collections.unmodifiableSet(new HashSet<>(items));
@@ -241,7 +272,11 @@ final class Parser {
     private static final Pattern SPACE_DOT = Py.re("[\\s.]+");
     private static final Pattern STRIP_CHARS = Py.re("[=*_~`^]");
     private static final Pattern SEPARATORS = Py.re("[|;&+()\\[\\]{}\\n\\t]");
-    private static final Pattern AND_WORDS = Py.re("(?<![a-z\\x01:])(and|an|with|mattu|maththu|haagu)(?![a-z])");
+    private static final Pattern AND_WORDS = Py.re("(?<![a-z\\x01:])(and|an|nad|amd|with|mattu|maththu|haagu)(?![a-z])");
+    /** Kannada abbreviations written with a double danda: ಡಾ|| (Dr) as "DA//", "DA||", ಮೆ|| (M/s) as "ME||". */
+    private static final Pattern ABBREV_DR = Py.re("(?<![a-z])daa?\\s*(?:\\|\\||//|\\\\\\\\)\\s*");
+    /** MEII: ME|| with the bars read as II. */
+    private static final Pattern ABBREV_MS = Py.re("(?<![a-z])(?:mey?\\s*(?:\\|\\||//|\\\\\\\\|!!)|meii(?![a-z]))\\s*");
     private static final Pattern NUMBERS = Py.re("(?<![a-z0-9])\\d+(?![a-z0-9])");
     private static final Pattern DIGIT_WORDS = Py.re("[a-z]*\\d[a-z0-9]*");
     private static final Pattern A_TO_Z = Py.re("[a-z]");
@@ -289,6 +324,9 @@ final class Parser {
 
     static String mark(String text) {
         text = Py.sub(STRIP_CHARS, text, "");
+        if (Switches.KANNADA_ABBREV) {
+            text = Py.sub(ABBREV_MS, Py.sub(ABBREV_DR, text, " dr "), " m/s ");
+        }
         if (Switches.HOLDER_FOR) {
             String[] parts = text.split("\\|", -1);
             for (int k = 0; k < parts.length; k++) {
@@ -306,7 +344,8 @@ final class Parser {
         // Owner separators. "an" is a common typo for "and" between names.
         text = Py.sub(SEPARATORS, text, " " + SEP + " ");
         // "mattu" is Kannada for "and", left untranslated by the digitisers.
-        text = Py.sub(AND_WORDS, text, " " + SEP + " ");
+        // "nad" and "amd" are typing slips of "and" (SUMA NAD KAVERI).
+        text = Py.sub(AND_WORDS, text, " " + AND + " ");
         if (Switches.COMMA_INITIALS && text.indexOf(',') >= 0) {
             // 'MEERA,K,BHAT', 'T,R,DINESH', 'V.K,DINESH': a comma beside a chunk of initials only
             // separates the parts of one name, not two owners.
@@ -412,12 +451,57 @@ final class Parser {
         }
         if (kept.isEmpty() && !original.isEmpty() && TITLE_OR_NAME.contains(original.get(original.size() - 1))) {
             kept.add(original.get(original.size() - 1));     // "Miss Kumari": the title word is the name
+        } else if (Switches.KEEP_NAME_WORD && anyIn(original, NAME_WORDS) && !anyFullWord(kept)) {
+            // "SELVI B", "BABY K": without the title only initials are left, so the title word is the name.
+            List<String> named = new ArrayList<>();
+            for (String w : original) {
+                if (NAME_WORDS.contains(w) || kept.contains(w)) {
+                    named.add(w);
+                }
+            }
+            kept = named;
         }
         List<Token> tokens = new ArrayList<>();
         for (String w : kept) {
             tokens.addAll(splitWord(w, kn.contains(w)));
         }
         return new Cleaned(tokens, gender);
+    }
+
+    /** Some word that splitWord reads as a full word, not initials. */
+    private static boolean anyFullWord(List<String> words) {
+        for (String w : words) {
+            if (anyFull(splitWord(w, false))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A Kumari among the titles in front of the name, dropped as Miss ('KUMARI SWAMY' reads kumari, swamy). */
+    private static boolean leadingKumari(List<String> words) {
+        for (String w : words) {
+            if (!HONORIFICS.contains(w)) {
+                return false;
+            }
+            if (KUMARI_WORDS.contains(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A Sri among the titles in front of the name ('SMT. SRI-VANI' reads smt, sri, vani). */
+    private static boolean leadingSri(List<String> words) {
+        for (String w : words) {
+            if (!HONORIFICS.contains(w)) {
+                return false;
+            }
+            if (SRI_WORDS.contains(w)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean anyFull(List<Token> tokens) {
@@ -475,10 +559,17 @@ final class Parser {
         List<Segment> segments = new ArrayList<>();
         Segment current = new Segment();
         segments.add(current);
-        for (String piece : pieces) {
+        for (int pieceI = 0; pieceI < pieces.size(); pieceI++) {
+            String piece = pieces.get(pieceI);
             if (piece.equals(SEP)) {
                 current = new Segment();
                 segments.add(current);
+            } else if (piece.equals(AND)) {
+                // "... rep by his GPA holder and brother Mr X": the and continues the representative clause.
+                if (!current.mode.equals("rep") && !current.mode.equals("rep_rel")) {
+                    current = new Segment();
+                    segments.add(current);
+                }
             } else if (piece.startsWith(REL)) {
                 int colon = piece.indexOf(':');
                 String kind = colon >= 0 ? piece.substring(colon + 1) : "";
@@ -504,6 +595,11 @@ final class Parser {
                     case "rep_rel":
                         break;
                     case "name":
+                        if (Switches.TITLE_SPLITS_OWNERS && OWNER_TITLES.contains(piece) && nextIsWord(pieces, pieceI)
+                                && hasNameWord(current.name)) {
+                            current = new Segment();      // "Mr VIKRAM S Mrs MEGHANA P D": Mrs starts the next owner
+                            segments.add(current);
+                        }
                         current.name.add(piece);
                         break;
                     case "alias":
@@ -570,7 +666,7 @@ final class Parser {
                 } else {
                     List<String> meaningful = new ArrayList<>();
                     for (String w : words) {
-                        if (!PLACEHOLDERS.contains(w)) {
+                        if (!PLACEHOLDERS.contains(w) && !(Switches.ROLE_WORDS && ROLE_WORDS.contains(w))) {
                             meaningful.add(w);
                         }
                     }
@@ -589,7 +685,7 @@ final class Parser {
                             }
                         }
                         Person p = new Person(c.tokens, aliases, relTokens, c.gender.isEmpty() ? relGender : c.gender,
-                            seg.relKind, "owner", false);
+                            seg.relKind, "owner", false, leadingSri(meaningful), kumariOf(meaningful, seg.alias));
                         if (anyFull(c.tokens) || !p.aliases.isEmpty()) {
                             persons.add(p);
                         } else if (!c.tokens.isEmpty() && persons.isEmpty() && seg.rep.isEmpty()) {
@@ -611,7 +707,89 @@ final class Parser {
                 }
             }
         }
-        return new ParsedName(raw, persons, orgs, reps, placeholder && persons.isEmpty() && orgs.isEmpty(), script);
+        boolean repOnly = false;
+        if (Switches.OWNER_FALLBACK && persons.isEmpty() && orgs.isEmpty() && !placeholder) {
+            // Nobody is left as owner ("PRESIDENT ... SANGHA", "ALIAS MEENA T JOSEPH", "GPA Holder X s/o Y"):
+            // the words read as a representative or an alias are the only name there is, so they are the owner.
+            // A representative read this way is compared only with another such string (Scorer.match):
+            // "GPA Holder X" names the holder, not the owner another record names.
+            repOnly = true;
+            for (Segment seg : segments) {
+                if (!seg.name.isEmpty() || !seg.alias.isEmpty()) {
+                    repOnly = false;
+                }
+            }
+            for (Segment seg : segments) {
+                List<String> words = new ArrayList<>(seg.name);
+                if (words.isEmpty()) {
+                    for (List<String> a : seg.alias) {
+                        words.addAll(a);
+                    }
+                }
+                if (words.isEmpty()) {
+                    for (String w : seg.rep) {
+                        if (!PLACEHOLDERS.contains(w) && !FILLER.contains(w)) {
+                            words.add(w);
+                        }
+                    }
+                }
+                if (words.isEmpty()) {
+                    continue;
+                }
+                if (isOrg(words, String.join(" ", words))) {
+                    List<String> kept = new ArrayList<>();
+                    for (String w : words) {
+                        if (!ORG_NOISE.contains(w) || w.length() == 1) {
+                            kept.add(w);
+                        }
+                    }
+                    List<String> orgWords = joinLetters(kept);
+                    if (!orgWords.isEmpty()) {
+                        List<String> canon = new ArrayList<>();
+                        for (String w : orgWords) {
+                            canon.add(Phonetic.canonical(w));
+                        }
+                        orgs.add(new Organisation(canon, String.join(" ", words)));
+                    }
+                } else {
+                    Cleaned c = cleanPerson(words, kn);
+                    List<Token> relTokens = seg.rel.isEmpty() ? List.of() : cleanPerson(seg.rel, kn).tokens;
+                    if (anyFull(c.tokens)) {
+                        Object rg = RELATIONS.get(seg.relKind);
+                        String relGender = rg == null ? "" : (String) rg;
+                        persons.add(new Person(c.tokens, List.of(), relTokens, c.gender.isEmpty() ? relGender : c.gender,
+                            seg.relKind, "owner", false));
+                    }
+                }
+            }
+        }
+        return new ParsedName(raw, persons, orgs, reps, placeholder && persons.isEmpty() && orgs.isEmpty(), script, repOnly);
+    }
+
+    private static boolean kumariOf(List<String> words, List<List<String>> aliases) {
+        if (leadingKumari(words)) {
+            return true;
+        }
+        for (List<String> a : aliases) {
+            if (leadingKumari(a)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean nextIsWord(List<String> pieces, int i) {
+        return i + 1 < pieces.size() && !pieces.get(i + 1).startsWith("\u0001") && pieces.get(i + 1).length() > 2;
+    }
+
+    /** A word of more than two letters that is no title. */
+    private static boolean hasNameWord(List<String> words) {
+        for (String w : words) {
+            if (w.length() > 2 && !HONORIFICS.contains(w)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean anyIn(List<String> words, Set<String> set) {

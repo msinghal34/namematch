@@ -55,7 +55,7 @@ _LETTER_NAMES = {
     "e": "a", "a": "a", "bi": "b", "si": "c", "see": "c", "di": "d", "dee": "d", "i": "e", "ee": "e",
     "eph": "f", "ef": "f", "ji": "g", "jee": "g", "ech": "h", "hech": "h", "ej": "h", "aai": "i", "ai": "i",
     "je": "j", "jai": "j", "ke": "k", "el": "l", "em": "m", "en": "n", "o": "o", "pi": "p", "pee": "p",
-    "kyu": "q", "aar": "r", "ar": "r", "es": "s", "ti": "t", "tee": "t", "yu": "u", "vi": "v", "vee": "v",
+    "kyu": "q", "aar": "r", "aara": "r", "ar": "r", "es": "s", "ti": "t", "tee": "t", "yu": "u", "vi": "v", "vee": "v",
     "dablyu": "w", "eks": "x", "vai": "y", "jhed": "z", "zed": "z",
 }
 

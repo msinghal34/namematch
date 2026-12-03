@@ -262,7 +262,7 @@ final class Phonetic {
         return k.charAt(0) + Py.sub(VOWELS_Y, k.substring(1), "");
     }
 
-    private static double ratio(String a, String b) {
+    static double ratio(String a, String b) {
         return 1 - (double) levenshtein(a, b) / Math.max(Math.max(a.length(), b.length()), 1);
     }
 
@@ -272,12 +272,32 @@ final class Phonetic {
      * Opposite genders on look-alike names: mallappa / mallamma, kumar / kumari, and any pair the
      * records show with opposite genders (kamal / kamala, salman / salma, madhav / madhavi).
      */
+    private static final Pattern FINAL_Y_EE = Py.re("(?:y|ee)$");
+
     static boolean genderConflict(String a, String b) {
         String ga = genderOf(a);
         String gb = genderOf(b);
         if (!ga.isEmpty() && !gb.isEmpty() && !ga.equals(gb)
                 && Py.head(genderKey(a), 3).equals(Py.head(genderKey(b), 3))) {
             return true;
+        }
+        if (Switches.FINAL_I_GENDER) {
+            // A final i put for a man's final a (Kumaara / Kumaari), or added to a name ending in a consonant that
+            // the tables call a woman's with it (Mahadev / Mahadevi). Not Nalina / Nalini or Shilpa / Shilpi, both
+            // women's, nor a doubled i (Shalinii). A final y or ee is an i.
+            String[][] sides = {{a, b, ga, gb}, {b, a, gb, ga}};
+            for (String[] r : sides) {
+                String x = r[0];
+                String y = Py.sub(FINAL_Y_EE, r[1], "i");     // Kumary, Kumaree: the same i
+                String gx = r[2];
+                String gy = r[3];
+                if (x.length() >= 3 && !gx.equals("f") && (
+                        (x.endsWith("a") && y.equals(x.substring(0, x.length() - 1) + "i") && gx.equals("m"))
+                        || (y.equals(x + "i") && "aeiouy".indexOf(x.charAt(x.length() - 1)) < 0
+                            && (gy.equals("f") || gx.equals("m"))))) {
+                    return true;
+                }
+            }
         }
         String[][] orders = {{a, b}, {b, a}};
         for (List<String> pair : PAIRS) {
@@ -313,8 +333,11 @@ final class Phonetic {
         if (canonical(a).equals(canonical(b))) {
             return 0.98;
         }
-        if (genderConflict(a, b)) {
-            return 0.0;
+        String ga = genderOf(a);
+        String gb = genderOf(b);
+        if (genderConflict(a, b)
+                || (!ga.isEmpty() && !gb.isEmpty() && !ga.equals(gb) && genderConflict(canonical(a), canonical(b)))) {
+            return 0.0;     // also by standard spelling when both written names have a known gender: Sayeeda is Syeda
         }
         String ka = key(a);
         String kb = key(b);
@@ -350,35 +373,6 @@ final class Phonetic {
         return Py.round(best, 3);
     }
 
-    /**
-     * Two words with the same first letter and the same consonants in the same order, only the vowels
-     * different or moved: a slip in English ('pravin' / 'parvin'), or an English name spelled by sound in
-     * Kannada (a Kannada word is tried in each of its readings). Different names fit too (kamala / komal),
-     * so this only ever sends a pair to an officer (capped below 0.65). Never across genders.
-     */
-    static boolean vowelSlip(String a, String b, boolean aKn, boolean bKn) {
-        return VOWEL_SLIP.get(Arrays.asList(a, b, String.valueOf(aKn), String.valueOf(bKn)));
-    }
-
-    private static boolean computeVowelSlip(String a, String b, boolean aKn, boolean bKn) {
-        List<String> ra = aKn && !bKn ? readings(a) : Collections.singletonList(a);
-        List<String> rb = bKn && !aKn ? readings(b) : Collections.singletonList(b);
-        for (String x : ra) {
-            for (String y : rb) {
-                if (genderConflict(x, y) || (aKn != bKn && (aKn ? crossGenderConflict(x, y) : crossGenderConflict(y, x)))) {
-                    continue;
-                }
-                String kx = rawKey(x);
-                String ky = rawKey(y);
-                if (Math.min(kx.length(), ky.length()) >= 4 && kx.charAt(0) == ky.charAt(0) && !kx.equals(ky)
-                        && skeleton(kx).equals(skeleton(ky)) && skeleton(kx).length() >= 2) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     /** Letters a writer might use as this word's initial. */
     static Set<String> initialOf(String token) {
         char first = token.charAt(0);
@@ -411,8 +405,6 @@ final class Phonetic {
     private static final Pattern NASAL_N = Py.re("n(?=[^aeiouyn])");
     private static final Memo<List<String>, Double> CROSS_SIMILARITY =
         new Memo<>(500_000, kl -> computeCrossSimilarity(kl.get(0), kl.get(1)));
-    private static final Memo<List<String>, Boolean> VOWEL_SLIP = new Memo<>(500_000,
-        k -> computeVowelSlip(k.get(0), k.get(1), Boolean.parseBoolean(k.get(2)), Boolean.parseBoolean(k.get(3))));
 
     private static List<String> genderSuffixes() {
         List<String> out = new ArrayList<>();

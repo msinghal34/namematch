@@ -19,7 +19,7 @@ class NameMatchTest {
     @Test
     void sameNameWrittenDifferentlyIsAccepted() {
         MatchResult r = NameMatch.match("Sri. K. Ramesh Kumar S/o Krishnappa", "RAMESH KUMAR K");
-        assertEquals(Band.SAME, r.band());
+        assertEquals(Band.HIGH, r.band());
         assertTrue(r.isAccepted());
         assertTrue(r.score() >= 0.80);
     }
@@ -27,21 +27,21 @@ class NameMatchTest {
     @Test
     void vowelSlipGoesToReviewNeverAccepted() {
         MatchResult r = NameMatch.match("Praveen Kumar", "Parvin Kumar");
-        assertEquals(0.64, r.score());
-        assertEquals(Band.REVIEW, r.band());
+        assertEquals(0.55, r.score());     // both real names: 0.55, not 0.64
+        assertEquals(Band.LOW, r.band());
         assertFalse(r.isAccepted());
-        assertTrue(r.reasons().contains("vowels differ: needs a check"));
+        assertTrue(r.reasons().stream().anyMatch(x -> x.endsWith("needs a check")), r.reasons().toString());
     }
 
     @Test
     void differentPeopleAreDifferent() {
         MatchResult r = NameMatch.match("Ramesh Kumar", "Suresh Gowda");
-        assertEquals(Band.DIFFERENT, r.band());
+        assertEquals(Band.VERY_LOW, r.band());
     }
 
     @Test
     void kannadaScriptIsRead() {
-        assertEquals(Band.SAME, NameMatch.match("ಶ್ರೀ. ರಮೇಶ್ ಗೌಡ. ಬಿ.", "RAMESH GOWDA B").band());
+        assertEquals(Band.HIGH, NameMatch.match("ಶ್ರೀ. ರಮೇಶ್ ಗೌಡ. ಬಿ.", "RAMESH GOWDA B").band());
     }
 
     @Test
@@ -61,10 +61,10 @@ class NameMatchTest {
     void ownerModesDecideHowSeveralOwnersCombine() {
         String a = "Ramesh and Suresh";
         String b = "Ramesh";
-        assertEquals(Band.SAME, NameMatch.match(a, b).band());
-        assertEquals(Band.DIFFERENT, NameMatch.covers(a, b).band());
-        assertEquals(Band.DIFFERENT, NameMatch.match(a, b, OwnerMode.ALL).band());
-        assertEquals(Band.SAME, NameMatch.covers(b, a).band());
+        assertEquals(Band.HIGH, NameMatch.match(a, b).band());
+        assertEquals(Band.VERY_LOW, NameMatch.covers(a, b).band());
+        assertEquals(Band.VERY_LOW, NameMatch.match(a, b, OwnerMode.ALL).band());
+        assertEquals(Band.HIGH, NameMatch.covers(b, a).band());
     }
 
     @Test
@@ -78,9 +78,11 @@ class NameMatchTest {
     @Test
     void modesHaveThePythonIds() {
         assertEquals(OwnerMode.ALL_A, OwnerMode.fromId("all_a"));
-        assertEquals("likely_same", Band.LIKELY_SAME.id());
+        assertEquals("medium", Band.MEDIUM.id());
         assertThrows(IllegalArgumentException.class, () -> OwnerMode.fromId("some"));
         assertThrows(IllegalArgumentException.class, () -> NameMatch.match("a", "b", null));
+        assertEquals(AcceptLevel.STRICT, AcceptLevel.fromId("strict"));
+        assertThrows(IllegalArgumentException.class, () -> AcceptLevel.fromId("lenient"));
     }
 
     @Test
@@ -117,15 +119,16 @@ class NameMatchTest {
     @Test
     void differentNamesWithTheSameConsonantsGoToReviewNotAccept() {
         MatchResult r = NameMatch.match("KARTIK", "ಕೃತಿಕಾ");
-        assertEquals(Band.REVIEW, r.band());
-        assertTrue(r.reasons().contains("vowels differ: needs a check"));
+        assertEquals(Band.LOW, r.band());
+        assertTrue(r.reasons().stream().anyMatch(x -> x.endsWith("needs a check")), r.reasons().toString());
     }
 
     @Test
     void oppositeGendersStayApartAcrossScripts() {
-        assertEquals(Band.DIFFERENT, NameMatch.match("MUNIYAPPA", "ಮುನಿಯಮ್ಮ").band());
-        assertEquals(Band.DIFFERENT, NameMatch.match("ADITI", "ಆದಿತ್ಯ").band());
-        assertEquals(Band.DIFFERENT, NameMatch.match("SHIVALINGAMMA", "ಶಿವಲಿಂಗಮ್").band());
+        // Never accepted; since 1.0.0 a pair a letter or two apart goes to an officer instead of being called different.
+        assertEquals(0.5, NameMatch.match("MUNIYAPPA", "ಮುನಿಯಮ್ಮ").score());
+        assertEquals(Band.VERY_LOW, NameMatch.match("ADITI", "ಆದಿತ್ಯ").band());
+        assertEquals(0.5, NameMatch.match("SHIVALINGAMMA", "ಶಿವಲಿಂಗಮ್").score());
     }
 
     @Test
@@ -137,7 +140,7 @@ class NameMatchTest {
     void herNameBeforeHisIsARelative() {
         MatchResult r = NameMatch.match("REKHA MAHESH KULKARNI", "Mahesh Kulkarni");
         assertEquals(0.6, r.score());
-        assertEquals(Band.REVIEW, r.band());
+        assertEquals(Band.LOW, r.band());
     }
 
     @Test

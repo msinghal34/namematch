@@ -2,6 +2,6 @@
 
 from .parse import ParsedName, Person, parse
 from .rules import VERSION
-from .score import BANDS, OWNER_MODES, MatchResult, band, covers, match
+from .score import ACCEPT_LEVELS, BANDS, OWNER_MODES, MatchResult, band, covers, match
 
-__all__ = ["match", "covers", "OWNER_MODES", "parse", "band", "BANDS", "MatchResult", "ParsedName", "Person", "VERSION"]
+__all__ = ["match", "covers", "OWNER_MODES", "ACCEPT_LEVELS", "parse", "band", "BANDS", "MatchResult", "ParsedName", "Person", "VERSION"]

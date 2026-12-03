@@ -15,9 +15,15 @@ public final class MatchResult {
     private final boolean partial;
     private final List<OwnerRow> ownersA;
     private final List<OwnerRow> ownersB;
+    private final AcceptLevel level;
 
     MatchResult(double score, List<String> reasons, String left, String right, OwnerMode ownerMode, boolean partial,
                 List<OwnerRow> ownersA, List<OwnerRow> ownersB) {
+        this(score, reasons, left, right, ownerMode, partial, ownersA, ownersB, AcceptLevel.STANDARD);
+    }
+
+    MatchResult(double score, List<String> reasons, String left, String right, OwnerMode ownerMode, boolean partial,
+                List<OwnerRow> ownersA, List<OwnerRow> ownersB, AcceptLevel level) {
         this.score = score;
         this.band = Band.of(score);
         this.reasons = Collections.unmodifiableList(reasons);
@@ -27,6 +33,12 @@ public final class MatchResult {
         this.partial = partial;
         this.ownersA = ownersA;
         this.ownersB = ownersB;
+        this.level = level;
+    }
+
+    /** The same result, judged at another accept level. */
+    MatchResult at(AcceptLevel other) {
+        return new MatchResult(score, reasons, left, right, ownerMode, partial, ownersA, ownersB, other);
     }
 
     /** How strongly the two strings name the same person, from 0 to 1, rounded to 3 decimals. */
@@ -39,9 +51,17 @@ public final class MatchResult {
         return band;
     }
 
-    /** True when the score is in the {@link Band#SAME} band (0.80 or more): safe to accept automatically. */
+    /** The accept level asked for; {@link AcceptLevel#STANDARD} unless the call named another. */
+    public AcceptLevel level() {
+        return level;
+    }
+
+    /**
+     * True when the score reaches the accept level's line (0.80 at the standard level, the {@link Band#HIGH} band;
+     * 0.65 relaxed, 0.95 strict). The score and band do not change with the level.
+     */
     public boolean isAccepted() {
-        return band == Band.SAME;
+        return score >= level.line();
     }
 
     /**

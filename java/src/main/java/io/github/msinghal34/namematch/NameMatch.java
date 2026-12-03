@@ -6,7 +6,7 @@ package io.github.msinghal34.namematch;
  * <pre>{@code
  * MatchResult r = NameMatch.match("Sri. K. Ramesh Kumar S/o Krishnappa", "RAMESH KUMAR K");
  * r.score();      // 1.0
- * r.band();       // Band.SAME
+ * r.band();       // Band.HIGH
  * r.reasons();    // [...]
  * }</pre>
  *
@@ -31,14 +31,30 @@ public final class NameMatch {
 
     /** How strongly {@code a} and {@code b} name the same person(s), combining several owners as {@code owners} says. */
     public static MatchResult match(String a, String b, OwnerMode owners) {
+        return match(a, b, owners, AcceptLevel.STANDARD);
+    }
+
+    /**
+     * How strongly {@code a} and {@code b} name the same person(s), with {@link MatchResult#isAccepted()} judged at
+     * {@code level} (0.65 relaxed, 0.80 standard, 0.95 strict); the score and band do not change with the level.
+     */
+    public static MatchResult match(String a, String b, OwnerMode owners, AcceptLevel level) {
         if (owners == null) {
             throw new IllegalArgumentException("owners must not be null");
         }
-        return Scorer.match(Parser.parse(a), Parser.parse(b), owners);
+        if (level == null) {
+            throw new IllegalArgumentException("level must not be null");
+        }
+        return Scorer.match(Parser.parse(a), Parser.parse(b), owners).at(level);
     }
 
     /** Every owner named in {@code a} is found in {@code b}: the same as {@code match(a, b, OwnerMode.ALL_A)}. */
     public static MatchResult covers(String a, String b) {
-        return match(a, b, OwnerMode.ALL_A);
+        return covers(a, b, AcceptLevel.STANDARD);
+    }
+
+    /** Every owner named in {@code a} is found in {@code b}, accepted at {@code level}. */
+    public static MatchResult covers(String a, String b, AcceptLevel level) {
+        return match(a, b, OwnerMode.ALL_A, level);
     }
 }

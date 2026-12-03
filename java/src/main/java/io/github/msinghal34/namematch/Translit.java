@@ -60,7 +60,7 @@ final class Translit {
             "e", "a", "a", "a", "bi", "b", "si", "c", "see", "c", "di", "d", "dee", "d", "i", "e", "ee", "e",
             "eph", "f", "ef", "f", "ji", "g", "jee", "g", "ech", "h", "hech", "h", "ej", "h", "aai", "i", "ai", "i",
             "je", "j", "jai", "j", "ke", "k", "el", "l", "em", "m", "en", "n", "o", "o", "pi", "p", "pee", "p",
-            "kyu", "q", "aar", "r", "ar", "r", "es", "s", "ti", "t", "tee", "t", "yu", "u", "vi", "v", "vee", "v",
+            "kyu", "q", "aar", "r", "aara", "r", "ar", "r", "es", "s", "ti", "t", "tee", "t", "yu", "u", "vi", "v", "vee", "v",
             "dablyu", "w", "eks", "x", "vai", "y", "jhed", "z", "zed", "z",
         };
         for (int k = 0; k < pairs.length; k += 2) {
@@ -107,6 +107,22 @@ final class Translit {
             } else {
                 out.append(part);
             }
+        }
+        return out.toString();
+    }
+
+    /** Each run of Kannada (and zero-width joiners) read plainly, without the letter-name mapping (score's raw letters). */
+    static String plainKannada(String text) {
+        StringBuilder out = new StringBuilder();
+        int[] cps = text.codePoints().toArray();
+        int k = 0;
+        while (k < cps.length) {
+            boolean run = isKannadaRun(cps[k]);
+            int start = k;
+            while (k < cps.length && isKannadaRun(cps[k]) == run) {
+                k++;
+            }
+            out.append(run ? kannadaRun(cps, start, k) : new String(cps, start, k - start));
         }
         return out.toString();
     }

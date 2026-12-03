@@ -26,7 +26,7 @@ _REWRITES = [
     (r"ph", "f"),
     (r"ck", "k"),
     (r"chh", "ch"),
-    (r"ch", "C"),          # protect ch while c becomes k
+    (r"ch", "C"),          # protect ch while c becomes k (the second pass of _fold still makes it k; see TODO)
     (r"c", "k"),
     (r"C", "c"),
     (r"sh", "s"),
@@ -168,6 +168,16 @@ def gender_conflict(a: str, b: str) -> bool:
     ga, gb = gender_of(a), gender_of(b)
     if ga and gb and ga != gb and gender_key(a)[:3] == gender_key(b)[:3]:
         return True
+    if ON["final_i_gender"]:
+        # A final i put for a man's final a (Kumaara / Kumaari), or added to a name ending in a consonant that
+        # the tables call a woman's with it (Mahadev / Mahadevi). Not Nalina / Nalini or Shilpa / Shilpi, both
+        # women's, nor a doubled i (Shalinii). A final y or ee is an i.
+        for x, y, gx, gy in ((a, b, ga, gb), (b, a, gb, ga)):
+            y = re.sub(r"(?:y|ee)$", "i", y)        # Kumary, Kumaree: the same i
+            if len(x) >= 3 and gx != "f" and (
+                    (x.endswith("a") and y == x[:-1] + "i" and gx == "m")
+                    or (y == x + "i" and x[-1] not in "aeiouy" and (gy == "f" or gx == "m"))):
+                return True
     for male, female in _PAIRS:
         for x, y in ((a, b), (b, a)):
             if x.endswith(male) and y.endswith(female):
@@ -184,8 +194,9 @@ def similarity(a: str, b: str) -> float:
         return 1.0
     if canonical(a) == canonical(b):
         return 0.98
-    if gender_conflict(a, b):
-        return 0.0
+    ga, gb = gender_of(a), gender_of(b)
+    if gender_conflict(a, b) or (ga and gb and ga != gb and gender_conflict(canonical(a), canonical(b))):
+        return 0.0      # also by standard spelling when both written names have a known gender: Sayeeda is Syeda
     ka, kb = key(a), key(b)
     if ka == kb or raw_key(a) == raw_key(b) or raw_key(a) == kb or ka == raw_key(b):
         return 0.95
@@ -211,26 +222,6 @@ def similarity(a: str, b: str) -> float:
     return round(best, 3)
 
 
-
-
-@lru_cache(maxsize=500_000)
-def vowel_slip(a: str, b: str, a_kn: bool = False, b_kn: bool = False) -> bool:
-    """Two words with the same first letter and the same consonants in the same order, only the vowels
-    different or moved: a slip in English ('pravin' / 'parvin', 'sunil' / 'sunel'), or a name spelled
-    by sound across scripts (a Kannada word is tried in each of its readings). Different names fit too
-    (kamala / komal, ಕೃತಿಕಾ Kritika ~ Kartik), so this only ever sends a pair to an officer
-    (score.person_score caps it below 0.65). Never across genders."""
-    ra = _readings(a) if a_kn and not b_kn else [a]
-    rb = _readings(b) if b_kn and not a_kn else [b]
-    for x in ra:
-        for y in rb:
-            if gender_conflict(x, y) or (a_kn != b_kn and (cross_gender_conflict(x, y) if a_kn else cross_gender_conflict(y, x))):
-                continue
-            kx, ky = raw_key(x), raw_key(y)
-            if min(len(kx), len(ky)) >= 4 and kx[0] == ky[0] and kx != ky and skeleton(kx) == skeleton(ky) \
-                    and len(skeleton(kx)) >= 2:
-                return True
-    return False
 
 
 def initial_of(token: str) -> set[str]:
@@ -294,8 +285,8 @@ def cross_similarity(k: str, latin: str) -> float:
     """similarity() for a word written in Kannada (k) against one written in English (cross_script).
     Kannada's final short a may be the English name without it (ಪ್ರವೀಣ ~ Praveen), and _readings gives
     the other ways the Kannada spelling may stand for the English one; any of them counts as a spelling
-    variant (at most 0.95). Vowels-only differences are vowel_slip, which only sends a pair to an
-    officer."""
+    variant (at most 0.95). Vowels-only differences are left to the review floor (score._name_floors),
+    which only sends a pair to an officer."""
     s = similarity(k, latin)
     gk, gl = gender_of(k), gender_of(latin)
     # Names of opposite genders (Salma / Salim, ಶಿವಲಿಂಗಮ್ / Shivalingamma) may meet through another reading

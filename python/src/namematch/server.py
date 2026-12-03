@@ -3,11 +3,12 @@
     PYTHONPATH=src python -m namematch.server [--host 127.0.0.1] [--port 8765]
 
 Endpoints (GET with query parameters, or POST with a JSON body):
-    /api/match?a=...&b=...[&owners=any|all_a|all]
+    /api/match?a=...&b=...[&owners=any|all_a|all][&level=standard|relaxed|strict]
                               owners=any (default): best pair - any owner in a matching any owner in b
                               owners=all_a: every owner in a must be found in b
                               owners=all: every owner on both sides must pair one-to-one
-                              every response carries `partial` and per-owner rows
+                              level=standard (default, accept at 0.80), relaxed (0.65), strict (0.95)
+                              every response carries `accepted`, `partial` and per-owner rows
     /api/covers?a=...&b=...   shortcut for owners=all_a
     /api/health               version and status
     /                         the page
@@ -20,7 +21,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import BANDS, OWNER_MODES, VERSION, match, parse
+from . import ACCEPT_LEVELS, BANDS, OWNER_MODES, VERSION, match, parse
 
 MAX_LEN = 2000
 
@@ -35,6 +36,8 @@ def _person(p) -> dict:
         "gender": p.gender,
         "role": p.role,
         "firm": p.firm,
+        "sri": p.sri,
+        "kumari": p.kumari,
     }
 
 
@@ -49,8 +52,8 @@ def _parsed(text: str) -> dict:
     }
 
 
-def result(owners: str, a: str, b: str) -> dict:
-    r = match(a, b, owners=owners)
+def result(owners: str, a: str, b: str, level: str = "standard") -> dict:
+    r = match(a, b, owners=owners, level=level)
     return {
         "version": VERSION,
         "owners": owners,
@@ -59,7 +62,9 @@ def result(owners: str, a: str, b: str) -> dict:
         "b": b,
         "score": r.score,
         "band": r.band,
-        "auto_accept": r.band == "same",
+        "level": level,
+        "accept_at": ACCEPT_LEVELS[level],
+        "accepted": r.accepted,
         "partial": r.partial,
         "reasons": r.reasons,
         "matched_pair": {"a": r.left, "b": r.right},
@@ -91,14 +96,17 @@ class Handler(BaseHTTPRequestHandler):
         if kind not in ("match", "covers"):
             return self._json(404, {"error": f"unknown endpoint {path}"})
         a, b = params.get("a"), params.get("b")
-        owners = "all_a" if kind == "covers" else params.get("owners") or "any"
+        owners = "all_a" if kind == "covers" else params.get("owners", "any")
+        level = params.get("level", "standard")
         if not isinstance(a, str) or not isinstance(b, str):
             return self._json(400, {"error": "give two strings, 'a' and 'b'"})
         if len(a) > MAX_LEN or len(b) > MAX_LEN:
             return self._json(400, {"error": f"each string must be at most {MAX_LEN} characters"})
-        if owners not in OWNER_MODES:
+        if not isinstance(owners, str) or owners not in OWNER_MODES:
             return self._json(400, {"error": f"owners must be one of {', '.join(OWNER_MODES)}"})
-        self._json(200, result(owners, a, b))
+        if not isinstance(level, str) or level not in ACCEPT_LEVELS:
+            return self._json(400, {"error": f"level must be one of {', '.join(ACCEPT_LEVELS)}"})
+        self._json(200, result(owners, a, b, level))
 
     def do_GET(self) -> None:  # noqa: N802
         url = urlparse(self.path)
@@ -155,8 +163,8 @@ button { font:inherit; font-weight:600; padding:9px 18px; border-radius:8px; bor
 .score { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
 .num { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .band { font-weight:700; font-size:14px; padding:3px 10px; border-radius:999px; }
-.b-same { color:var(--same); background:var(--same-bg); } .b-likely_same { color:var(--likely); background:var(--likely-bg); }
-.b-review { color:var(--review); background:var(--review-bg); } .b-different { color:var(--diff); background:var(--diff-bg); }
+.b-high { color:var(--same); background:var(--same-bg); } .b-medium { color:var(--likely); background:var(--likely-bg); }
+.b-low { color:var(--review); background:var(--review-bg); } .b-very_low { color:var(--diff); background:var(--diff-bg); }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; }
 ul { margin: 0; padding-left: 20px; }
 .pair { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; overflow-wrap:anywhere; }
@@ -192,6 +200,11 @@ table.own td:first-child { color: var(--muted); width: 24px; }
         <label title="Every owner in A must be found in B"><input type="radio" name="m" value="all_a">every owner in A</label>
         <label title="Every owner on both sides must pair one-to-one"><input type="radio" name="m" value="all">all owners, both sides</label>
       </div>
+      <div class="mode">
+        <label title="Accept at 0.65: finds 97% of true matches, about 1 accept in 100 wrong"><input type="radio" name="l" value="relaxed">relaxed</label>
+        <label title="Accept at 0.80: finds 94% of true matches, about 1 accept in 250 wrong"><input type="radio" name="l" value="standard" checked>standard</label>
+        <label title="Accept at 0.95: finds 84% of true matches, about 1 accept in 1,000 wrong"><input type="radio" name="l" value="strict">strict</label>
+      </div>
     </div>
   </form>
   <div id="out"></div>
@@ -199,7 +212,7 @@ table.own td:first-child { color: var(--muted); width: 24px; }
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const LABEL = {same: "same person", likely_same: "likely same", review: "needs review", different: "different"};
+const LABEL = {high: "high confidence", medium: "medium confidence", low: "low confidence", very_low: "very low confidence"};
 function people(p) {
   const rows = [];
   for (const x of p.persons) {
@@ -220,15 +233,16 @@ function people(p) {
 function owners(r) {
   if (r.owners_a.length + r.owners_b.length <= 2) return "";
   const row = (side, x) => `<tr><td>${side}</td><td class="pair">${esc(x.owner)}</td><td class="pair">${esc(x.best_match ?? "")}</td>
-    <td class="num-s"><span class="band b-${x.score >= 0.8 ? "same" : x.score >= 0.65 ? "likely_same" : x.score >= 0.35 ? "review" : "different"}">${x.score.toFixed(2)}</span></td></tr>`;
+    <td class="num-s"><span class="band b-${x.score >= 0.8 ? "high" : x.score >= 0.65 ? "medium" : x.score >= 0.35 ? "low" : "very_low"}">${x.score.toFixed(2)}</span></td></tr>`;
   return `<div class="card"><h2 style="margin-top:0">Owners</h2><table class="own"><thead><tr><th></th><th>Owner</th><th>Best counterpart</th><th>Score</th></tr></thead>
     <tbody>${r.owners_a.map(x => row("A", x)).join("")}${r.owners_b.map(x => row("B", x)).join("")}</tbody></table></div>`;
 }
 async function run(e) {
   if (e) e.preventDefault();
   const mode = document.querySelector("input[name=m]:checked").value;
+  const level = document.querySelector("input[name=l]:checked").value;
   const res = await fetch("/api/match", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({a: $("#a").value, b: $("#b").value, owners: mode})});
+    body: JSON.stringify({a: $("#a").value, b: $("#b").value, owners: mode, level})});
   const r = await res.json();
   if (!res.ok) { $("#out").innerHTML = `<div class="card err">${esc(r.error)}</div>`; return; }
   $("#ver").textContent = r.version;
@@ -236,7 +250,7 @@ async function run(e) {
     <div class="card">
       <div class="score"><span class="num">${r.score.toFixed(2)}</span>
         <span class="band b-${r.band}">${LABEL[r.band]}</span>
-        <span class="muted">${r.auto_accept ? "auto-accept" : "not auto-accepted"}</span></div>
+        <span class="muted">${r.accepted ? "accepted" : "not accepted"} at the ${r.level} level (${r.accept_at.toFixed(2)})</span></div>
       ${r.partial ? `<p class="warn">Partial: not every owner has a match on the other side. ${r.owners === "any" ? "Choose an \u201call owners\u201d option to require one." : ""}</p>` : ""}
       <h2>${r.owners === "any" ? "Best-matching pair" : "Deciding pair (the weakest)"}</h2>
       <div class="pair">${esc(r.matched_pair.a)}<br>${esc(r.matched_pair.b)}</div>

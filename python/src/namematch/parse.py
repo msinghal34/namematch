@@ -19,19 +19,27 @@ _FEMALE_HON = set(RULES["female_honorifics"])
 _MALE_HON = set(RULES["male_honorifics"])
 # Title words that are also given names, kept when nothing else is left ("Miss Kumari").
 _TITLE_OR_NAME = {"kumari", "baby", "master", "major", "selvi", "chiranjeevi"}
+# Of those, the ones that are given names too: Master and Major are only titles.
+_NAME_WORDS = {"kumari", "kumaari", "baby", "bebi", "selvi", "chiranjeevi"}     # bebi, kumaari: ಬೇಬಿ, ಕುಮಾರಿ
 _HONORIFICS_ANYWHERE = {"late", "smt", "mrs", "mr", "dr", "shrimati", "srimati", "smti"}
 _ORG_WORDS = set(_L["org_words"]) - {"m/s"}
 _PLACEHOLDERS = set(RULES["lists"]["placeholders"]) if "placeholders" in RULES["lists"] else set()
 _VARIANT_WORDS = {m for g in RULES["variants"]["groups"] for m in g}
 _VOWELS = set("aeiouy")
 # Initials spelled out in English letters by the digitisers ("EM ANITA" = M Anita).
-_SPELLED_INITIALS = {"em": "m", "en": "n", "es": "s", "el": "l", "aar": "r", "ech": "h", "hech": "h", "jee": "g"}
+_SPELLED_INITIALS = {"em": "m", "en": "n", "es": "s", "el": "l", "aar": "r", "ech": "h", "hech": "h", "jee": "g",
+                     "dablyu": "w", "dabalyu": "w", "dablu": "w"}
 _FILLER = {"his", "her", "their", "its", "the", "holder", "gpa", "by", "of", "power", "attorney", "agreement", "sale"}
+# Titles that, in the middle of a name, start the next owner: "Mr VIKRAM S Mrs MEGHANA P D". Not sri / shri,
+# which are also parts of names (Naga Sri Devi), nor ms, which is often the initials M S.
+_OWNER_TITLES = {"mr", "mrs", "smt", "smti", "shrimati", "srimati", "shreemati", "sreemathi", "shreemathi",
+                 "shrimathi", "sreemati", "miss"}
 
 _SCRIPT_EDGE = re.compile(r"(?<=[A-Za-z])(?=[\u0c80-\u0cff])|(?<=[\u0c80-\u0cff])(?=[A-Za-z])")
 
 # Marker tokens inserted into the text before tokenising.
 SEP, REL, REP, ALIAS = "\x01sep", "\x01rel", "\x01rep", "\x01alias"
+AND = "\x01and"                # "and" between names: a new owner, except inside a representative clause
 
 
 @dataclass
@@ -53,6 +61,8 @@ class Person:
     relation: str = ""          # kind of the relation clause: "s/o", "w/o", "bin", "kom", ...
     role: str = "owner"         # "owner" or "representative"
     firm: bool = False          # written as "M/s <person name>": a proprietorship
+    sri: bool = False           # a leading Sri / Shri / Sree was dropped as a title (it may be part of the name)
+    kumari: bool = False        # a leading Kumari (Miss) was dropped as a title: the record calls her a girl
 
     @property
     def full(self) -> list[str]:
@@ -90,6 +100,7 @@ class ParsedName:
     representatives: list[Person]
     placeholder: bool
     script: str                 # "latin" or "kannada"
+    rep_only: bool = False      # the owner was read from a representative clause, nobody else being named
 
     @property
     def empty(self) -> bool:
@@ -125,8 +136,40 @@ def _relation_marker(m: re.Match) -> str:
     return f" {REL}:{kind} "
 
 
+_ABBREV_DR = re.compile(r"(?<![a-z])daa?\s*(?:\|\||//|\\\\)\s*")
+_ABBREV_MS = re.compile(r"(?<![a-z])(?:mey?\s*(?:\|\||//|\\\\|!!)|meii(?![a-z]))\s*")     # MEII: ME|| with the bars read as II
+_SRI_WORDS = {"sri", "shri", "shree", "sree", "srii"}
+
+
+_KUMARI_WORDS = {"kumari", "kumaari", "kum"}
+
+
+def _leading_kumari(words: list[str]) -> bool:
+    """A Kumari among the titles in front of the name, dropped as Miss ('KUMARI SWAMY' reads kumari, swamy)."""
+    for w in words:
+        if w not in _HONORIFICS:
+            return False
+        if w in _KUMARI_WORDS:
+            return True
+    return False
+
+
+def _leading_sri(words: list[str]) -> bool:
+    """A Sri among the titles in front of the name ('SMT. SRI-VANI' reads smt, sri, vani)."""
+    for w in words:
+        if w not in _HONORIFICS:
+            return False
+        if w in _SRI_WORDS:
+            return True
+    return False
+_ROLE_WORDS = {"occupier", "occupiers", "anubhavadararu", "anubhavadara", "anubhavadar", "anubhavadaru", "minor", "being"}
+
+
 def _mark(text: str) -> str:
     text = re.sub(r"[=*_~`^]", "", text)
+    if ON["kannada_abbrev"]:
+        # Kannada abbreviations written with a double danda: ಡಾ|| (Dr) as "DA//", "DA||", ಮೆ|| (M/s) as "ME||".
+        text = _ABBREV_MS.sub(" m/s ", _ABBREV_DR.sub(" dr ", text))
     if ON["holder_for"]:
         text = "|".join(_HOLDER_FOR.sub(r"\2 rep by \1", part) for part in text.split("|"))
     text = text.replace("@", f" {ALIAS} ")
@@ -139,7 +182,8 @@ def _mark(text: str) -> str:
     # Owner separators. "an" is a common typo for "and" between names.
     text = re.sub(r"[|;&+()\[\]{}\n\t]", f" {SEP} ", text)
     # "mattu" is Kannada for "and", left untranslated by the digitisers.
-    text = re.sub(r"(?<![a-z\x01:])(and|an|with|mattu|maththu|haagu)(?![a-z])", f" {SEP} ", text)
+    # "nad" and "amd" are typing slips of "and" (SUMA NAD KAVERI).
+    text = re.sub(r"(?<![a-z\x01:])(and|an|nad|amd|with|mattu|maththu|haagu)(?![a-z])", f" {AND} ", text)
     if ON["comma_initials"] and "," in text:
         # 'MEERA,K,BHAT', 'T,R,DINESH', 'V.K,DINESH': a comma beside a chunk of initials only
         # separates the parts of one name, not two owners.
@@ -204,6 +248,10 @@ def _clean_person(words: list[str], kn: frozenset = frozenset()) -> tuple[list[T
     words = [w for w in words if w not in _HONORIFICS_ANYWHERE]
     if not words and original and original[-1] in _TITLE_OR_NAME:
         words = original[-1:]           # "Miss Kumari": the title word is the name
+    elif ON["keep_name_word"] and any(w in _NAME_WORDS for w in original) \
+            and not any(not t.initial for w in words for t in _split_word(w)):
+        # "SELVI B", "BABY K": without the title only initials are left, so the title word is the name.
+        words = [w for w in original if w in _NAME_WORDS or w in words]
     tokens = [t for w in words for t in _split_word(w, w in kn)]
     return tokens, gender
 
@@ -238,10 +286,17 @@ def parse(raw: str) -> ParsedName:
         segments.append(seg)
         return seg
 
+    def nxt_is_word(i):
+        return i + 1 < len(pieces) and not pieces[i + 1].startswith("\x01") and len(pieces[i + 1]) > 2
+
     current = new_segment()
-    for piece in pieces:
+    for piece_i, piece in enumerate(pieces):
         if piece == SEP:
             current = new_segment()
+        elif piece == AND:
+            # "... rep by his GPA holder and brother Mr X": the and continues the representative clause.
+            if current["mode"] not in ("rep", "rep_rel"):
+                current = new_segment()
         elif piece.startswith(REL):
             kind = piece.split(":", 1)[1] if ":" in piece else ""
             if not current["name"] and len(segments) > 1 and segments[-2]["name"] and not segments[-2]["rel"]:
@@ -263,6 +318,9 @@ def parse(raw: str) -> ParsedName:
             if mode == "rep_rel":
                 continue
             if mode == "name":
+                if ON["title_splits_owners"] and piece in _OWNER_TITLES and nxt_is_word(piece_i) \
+                        and any(len(w) > 2 and w not in _HONORIFICS for w in current["name"]):
+                    current = new_segment()     # "Mr VIKRAM S Mrs MEGHANA P D": Mrs starts the next owner
                 current["name"].append(piece)
             elif mode == "alias":
                 current["alias"][-1].append(piece)
@@ -296,7 +354,7 @@ def parse(raw: str) -> ParsedName:
                 if org_words:
                     orgs.append(Organisation([canonical(w) for w in org_words], segment_text))
             else:
-                meaningful = [w for w in words if w not in _PLACEHOLDERS]
+                meaningful = [w for w in words if w not in _PLACEHOLDERS and not (ON["role_words"] and w in _ROLE_WORDS)]
                 if not meaningful:
                     placeholder = True
                 else:
@@ -304,7 +362,9 @@ def parse(raw: str) -> ParsedName:
                     rel_tokens, _ = _clean_person(seg["rel"], kn) if seg["rel"] else ([], "")
                     rel_gender = _REL_GENDER.get(seg["rel_kind"], "")
                     aliases = [a for a in (_clean_person(x, kn)[0] for x in seg["alias"]) if a]
-                    p = Person(tokens, aliases, rel_tokens, gender or rel_gender, relation=seg["rel_kind"])
+                    p = Person(tokens, aliases, rel_tokens, gender or rel_gender, relation=seg["rel_kind"],
+                               sri=_leading_sri(meaningful),
+                               kumari=_leading_kumari(meaningful) or any(_leading_kumari(x) for x in seg["alias"]))
                     if any(not t.initial for t in tokens) or p.aliases:
                         persons.append(p)
                     elif tokens and not persons and not seg["rep"]:
@@ -313,4 +373,26 @@ def parse(raw: str) -> ParsedName:
             tokens, gender = _clean_person([w for w in seg["rep"] if w not in _PLACEHOLDERS and w not in _FILLER], kn)
             if any(not t.initial for t in tokens):
                 reps.append(Person(tokens, gender=gender, role="representative"))
-    return ParsedName(raw, persons, orgs, reps, placeholder and not persons and not orgs, script)
+    rep_only = False
+    if ON["owner_fallback"] and not persons and not orgs and not placeholder:
+        # Nobody is left as owner ("PRESIDENT ... SANGHA", "ALIAS MEENA T JOSEPH", "GPA Holder X s/o Y"):
+        # the words read as a representative or an alias are the only name there is, so they are the owner.
+        # A representative read this way is compared only with another such string (score.match_parsed):
+        # "GPA Holder X" names the holder, not the owner another record names.
+        rep_only = not any(seg["name"] or seg["alias"] for seg in segments)
+        for seg in segments:
+            words = seg["name"] or [w for a in seg["alias"] for w in a] or \
+                [w for w in seg["rep"] if w not in _PLACEHOLDERS and w not in _FILLER]
+            if not words:
+                continue
+            if _is_org(words, " ".join(words)):
+                org_words = _join_letters([w for w in words if w not in RULES["lists"]["org_noise"] or len(w) == 1])
+                if org_words:
+                    orgs.append(Organisation([canonical(w) for w in org_words], " ".join(words)))
+            else:
+                tokens, gender = _clean_person(words, kn)
+                rel_tokens = _clean_person(seg["rel"], kn)[0] if seg["rel"] else []
+                if any(not t.initial for t in tokens):
+                    persons.append(Person(tokens, [], rel_tokens, gender or _REL_GENDER.get(seg["rel_kind"], ""),
+                                          relation=seg["rel_kind"]))
+    return ParsedName(raw, persons, orgs, reps, placeholder and not persons and not orgs, script, rep_only)

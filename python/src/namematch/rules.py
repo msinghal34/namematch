@@ -44,3 +44,14 @@ def _load_gender() -> dict[str, str]:
 
 
 NAME_GENDER = _load_gender()
+
+
+def _load_words(name: str) -> frozenset:
+    path = _DIR / name
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing from the namematch package")
+    return frozenset(w for w in path.read_text(encoding="utf-8").splitlines() if w and not w.startswith("#"))
+
+
+# Written name words that are real names (in 20 or more eAasthi properties): the typo rule's test.
+NAME_WORDS = _load_words("name_words.tsv")

@@ -15,13 +15,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python" / "src"))
 
-from namematch import match  # noqa: E402
+from namematch import ACCEPT_LEVELS, match  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "cases.jsonl"
 MODES = ("any", "all_a", "all")
 SEED = 2026
 GENERATED = 2500
 MIXED = 600
+NEAR = 700
 
 HAND = [
     ("R.SUNDARAM", "Sundaram R"),
@@ -132,6 +133,102 @@ HAND = [
     ("KAVYA", "ಕಾವ್ಯ"), ("CHAITANYA", "ಚೈತನ್ಯ"), ("SUSHEELA M", "ಎಂ.ಸುಶೀಲ"), ("ARUNA", "ಅರುಣ.ಎಲ್"), ("Praveen", "Praveena"),
     ("NAIDU", "ನಾಯ್ಡು"), ("BEGUM", "ಬೇಗಂ"), ("THOMAS EDISON", "ಥಾಮಸ್ ಎಡಿಸನ್"), ("\x02RAMESH KUMAR", "Ramesh Kumar"),
     ("RA\x02MESH", "Ramesh"), ("SANJAY K", "ಸಂಜಯ್ ಕೆ"), ("GANGAMMA", "ಗಂಗಮ್ಮ"), ("BASAVVA", "ಬಸವ್ವ"),
+    # v1.0.0: near names are never very low; typing and OCR slips; spacing; titles that are names; new parsing cases
+    ("GUR PREETSINGH VIRK", "Gurpreet Singh Virk"),
+    ("SRIHARSHA.K", "Sri Harsha K"),
+    ("ಶ್ರೀ ಗಣೇಶ", "ಶ್ರೀಗಣೇಶ"),
+    ("SUDHIR KUMARI R", "Sudhira Kumari R"),
+    ("VINEETA K", "Vineet K"),
+    ("MOHAN KUMAR", "Mohan Kumari"),
+    ("Basappa", "Basamma"),
+    ("Naresh", "Ganesh"),
+    ("NIKHIL PRANSIS D", "Nikhil Francis D"),
+    ("SUNLINE", "M/s SUNLINE AGENCIES PVT LTD"),
+    ("SELVI B", "Selvi B"),
+    ("BABY K", "Baby K"),
+    ("PRESIDENT KODAGU HITHARAKSHANA SANGHA", "PRESIDENT KODAGU HITHARAKSHANA SANGHA"),
+    ("ALIAS MEENA T JOSEPH", "ALIAS MEENA T JOSEPH"),
+    ("NIKHIL RANE  POOJA RANE", "Nikhil Rane & Pooja Rane"),
+    ("Mr VIKRAM S  Mrs MEGHANA P D", "Mr.Vikram.S. | Mrs.Meghana.P.D."),
+    ("SMT. LEELA DINKAR BHOSKAR MOTWANE", "Mrs. LEELA DINKAR BHASKAR MOTWANE"),
+    ("SEEMA BHOSKAR", "SEEMA BHASKAR"),
+    ("NIKHIL KULKARMI", "Nikhil Kulkarni"),
+    ("MANOJ KVNDAPUR", "Manoj Kundapur"),
+    ("GIRISH S/O K", "GIRISH S/O K"),
+    ("ಕುಮಾರಿ K", "ಕುಮಾರಿ K"),
+    ("Ramesh Patel", "Ramesh Patil"),
+    ("RAVI SONAAL", "RAVI SUNIL"),
+    ("MOHAMMED NAWAZ", "MOHAMMED NIYAZ"),
+    ("RAMESH SANGH", "RAMESH SINGH"),
+    ("T R SAMEER", "Mrs. T. R. Sameera"),
+    ("S/O RAMESH", "S/O RAMESH"),
+    ("SURESH BABU K", "SURESH K & BABU K"),
+    ("MASTER K", "MASTER K"),
+    ("DA// K S RAGHU", "DR K S RAGHU"),
+    ("MEII SUNLINE ENTERPRISES", "M/s Sunline Enterprises"),
+    ("DABLYU SUNDARESH", "W SUNDARESH"),
+    ("SUMA NAD KAVERI", "SUMA AND KAVERI"),
+    ("NIKHIL VERMA", "NIKHIL VARMA"),
+    ("KRISHAN MOHAN", "Krishna Mohan"),
+    ("HARISH NAIKAR REP BY HIS GPA HOLDER AND BROTHER MR VINOD NAIKAR", "VINOD NAIKAR"),
+    ("C V Mohan Sundar", "ಮೋಹನ್ ಸುಂದರ್ ಸಿ ವಿ"),
+    ("AN BHUVANESH", "Anbhuvanesh"),
+    ("D O GIRISHKUMAR", "D O GIRISHKUMAR"),
+    ("SREEMALLIKAVALLI K", "Mallikavalli K"),
+    ("ಜಯಪ್ರಕಾಶ್ ಮಲ್ಯ", "ಜೈ ಪ್ರಕಾಶ್ ಮಲ್ಯ"),
+    ("Ramesh", "Rumesh"),
+    ("Ramesh S/o Krishna", "Rajesh S/o Gopal"),
+    ("Nivas", "Srinivas"),
+    ("Suriya", "Suraiya"),
+    ("VINAY A", "Vinaya"),
+    ("NIKHIL JAI N", "Nikhil Jain"),
+    ("UMM-E-HANI", "Umme Hani"),
+    ("A LAWRENCE", "ಎ ಲಾರೆನ್ಸ್"),
+    ("Kamala", "Kamalamma"),
+    ("SRIRAMESH", "Ramesh"),
+    ("Kumar", "Kurnar"),
+    ("Mohan", "Rnohan"),
+    ("Mr Sameer", "Mrs Sameera"),
+    ("Mr Rajesh", "Mrs Ramesh"),
+    ("M/s Rajesh", "Ramesh"),
+    ("M/s Praveen", "Praveena"),
+    ("Rajesh S/o Ramu", "ರಮೇಶ S/o ಕೃಷ್ಣಪ್ಪ"),
+    ("Kumar S/o Ramu", "Kumari S/o Raju"),
+    ("Ravi Kumar S/o Ramu", "Ravi Kumari W/o Ramu"),
+    ("D/o Ramesh", "S/o Ramesh"),
+    ("Late", "Lata"),
+    ("A B C D", "A B C E"),
+    ("Ravi & Ramu", "Ravi Raju"),
+    ("Ramesh S/o Kenchappa", "Rumesh S/o Hombaiah"),
+    ("Sahadeva", "Sahadevi"),
+    ("Mahadev", "Mahadevi"),
+    ("ಕುಮಾರ", "ಕುಮಾರಿ"),
+    ("Ramesh", "Smt Ramesha"),
+    ("NALINA MOGER", "Nalini Moger"),
+    ("SHILPA", "ಶಿಲ್ಪಿ"),
+    ("Rama", "Ramu"),
+    ("SOPTVER SOLYUSHANS PVT LTD", "Software Solutions Pvt Ltd"),
+    ("Kumaar", "Kumari"),
+    ("Ravi Kumar", "Ravi Kumary"),
+    ("K Amala", "Kamala"),
+    ("S Uma Bai", "Suma Bai"),
+    ("Mr Dinesh Gowda & Smt Mallamma Gowda", "Mr Mallappa Gowda"),
+    ("Ram S/o Krishnappa", "Raj S/o Krishnappa"),
+    ("Vinay rep by Ramesh Kumar", "Vijay rep by Ramesh Kumar"),
+    ("Ramesh K", "Mahesh K"),
+    ("Ramesh Kumar Reddy", "Suresh Kumar Reddy"),
+    ("Anitha Anitha", "Smt B Khan Anitha"),
+    ("Lakshmi Enterprises Pvt Ltd", "Lakshmi Constructions Pvt Ltd"),
+    ("M/s Ramesh Traders", "Ramesh"),
+    ("Pvt Ltd", "Pvt Ltd"),
+    ("Kumar Kumar", "Kiran Kumar"),
+    ("Nagaraj", "Nataraj"),
+    ("Jayaram K", "Jayaraj K"),
+    ("Shivaraj", "Shivaram"),
+    ("Kulkarmi", "Kulkarni"),
+    ("TEJAS QADHAV", "TEJAS JADHAV"),
+    ("Girish S", "Girish T"),
+    ("TARUN KUMAR", "ತರುಣ ಕುಮಾರ್"),
     # v0.6.0: commas between initials, the father's initial, her name before his, differing initials, vowel slips
     ("MEERA,K,BHAT", "Meera K Bhat"),
     ("T,R,DINESH", "T R Dinesh"),
@@ -150,11 +247,61 @@ HAND = [
     ("ಉಮಾ ಶಂಕರ್", "U Shankar"),
     ("KISHORE RAO", "Kishore"),
     ("Girish S", "Girish T"),
+    ("M/s Nagaraj Traders", "M/s Nataraj Traders"),
+    ("ನಾಗರಾಜ್ ಕೆ", "Nataraj K"),
+    ("Shanta", "Shanti"),
+    ("Jyothi Q", "Jothi Q"),
+    ("Kumar Swamy", "Kumari Swamy"),
+    ("Ganesh K", "Girish K"),
+    ("Sumikh G", "Sumukh Gowda"),
+    ("M/s Ramesh K", "Ramessh K"),
+    ("Rajesh Traders", "Ramesh Traders"),
+    ("Kumari Lakshmi", "Lakshmi D/o Kumar"),
+    ("ಕುಮಾರಿ ಸ್ವಾಮಿ", "ಕುಮಾರ ಸ್ವಾಮಿ"),
+    ("Shantha", "Shanti"),
+    ("ಶಾಂತ", "Shanti"),
+    ("Jayram", "Jayaraj"),
+    ("Lourdu Selvam", "Lourdes Selvam"),
+    ("Naresh", "Ganesh"),
+    ("Mallesh", "Mahesh"),
+    ("ಗಣೇಶ್", "ಗಿರೀಶ್"),
+    ("Anil Kumar", "Sunil Kumar"),
+    ("Kumari Swamy", "Ravi alias Kumar Swamy"),
+    ("Zaheer", "Zameer"),
+    ("Haidar Ali", "Hyder Ali"),
+    ("Jaan", "John"),
+    ("Sam", "Syaam"),
+    ("Kumari Swamy alias Ravi Kumar", "Kumar Swamy"),
+    ("Syed", "Sayeeda"),
+    ("Imtiaz Ahmed", "Inthiyaaj Ahmed"),
+    ("Raddi Basappa", "Reddy Basappa"),
     ("H M Girish", "H N Girish"),
     ("Praveen Kumar", "Parvin Kumar"),
     ("Sunil", "Sonal"),
     ("Mohan", "Mohini"),
     ("KARTIK", "ಕೃತಿಕಾ"),
+    # conformance audit (1.0.0): exact accept lines, script edge cases, unread scripts, invisible characters, long input
+    ("1.T Ganesh 2.KRISHNA GOWDA", "1.Krishna Gowda 2.Sri. T. Garesh"),        # 0.80 exactly with owners=all_a
+    ("PARVIN D/O. MALLAPPA", "parveen C"),                                     # 0.65 exactly
+    ("ರಮೇಶಃ", "Ramesha"),
+    ("ರಮೇಶ್ ೧೨", "Ramesh 12"),
+    ("ರಮೇ\u0cbcಶ್", "Ramesh"),
+    ("ರಮೇ\u200cಶ್", "Ramesh"),
+    ("ರಮೇ\u200dಶ್ ಕುಮಾರ್", "Ramesh Kumar"),
+    ("राम कुमार", "राम कुमार"),
+    ("राम कुमार", "Ram Kumar"),
+    ("ராமன்", "ராமன்"),
+    ("రమేష్", "Ramesh"),
+    ("Ramesh\u200b Kumar", "Ramesh Kumar"),
+    ("RAMESH\u00a0KUMAR", "Ramesh Kumar"),
+    ("Ramesh\tKumar", "Ramesh\nKumar"),
+    ("Ramesh 🙂", "Ramesh"),
+    ("R K S GOWDA", "RKS Gowda"),
+    ("Ramesh A B", "Ramesh AB"),
+    ("ramesh" * 25, "ramesh" * 25),
+    ("ramesh" * 25, "ramesh" * 24 + "rajesh"),
+    (" & ".join(f"Owner{c} Kumar" for c in "ABCDEFGHIJKL"), " | ".join(f"Owner{c} Kumar" for c in "LKJIHGFEDCBA")),
+    ("RAMESH KUMAR " * 15, "Ramesh Kumar"),
 ]
 
 GIVEN_M = ["ramesh", "suresh", "mahesh", "ganesh", "praveen", "manish", "anand", "venkatesh", "narayana",
@@ -329,6 +476,65 @@ KANNADA = [("ರಮೇಶ್", "ramesh"), ("ಸುರೇಶ್", "suresh"), ("�
 KN_INITIALS = {"ಎಂ": "M", "ಎಸ್": "S", "ಕೆ": "K", "ಬಿ": "B", "ಆರ್": "R", "ಎನ್": "N", "ಟಿ": "T", "ಜಿ": "G"}
 
 
+# Shapes the 1.0.0 review rules decide: real names a letter or an ending apart, gender endings, OCR misreads,
+# spacing inside a name, titles fused to a name, and long owner lists.
+NAME_PAIRS = [("nagaraj", "nataraj"), ("ganesh", "girish"), ("suresh", "sudesh"), ("shanta", "shanti"), ("praveen", "praveena"),
+              ("kumar", "kumari"), ("jayanth", "jayanthi"), ("mahesh", "mahesha"), ("naresh", "ganesh"), ("ramesh", "rajesh"),
+              ("syed", "sayeeda"), ("vijay", "vijaya"), ("alok", "alka"), ("prakash", "prakasha"), ("sharada", "shraddha"),
+              ("chetan", "ketan"), ("mahadev", "mahadevi"), ("nalina", "nalini"), ("kamal", "kamala"), ("basavaraj", "basavaraju")]
+OCR = [("rn", "m"), ("m", "rn"), ("u", "v"), ("v", "u"), ("l", "i"), ("i", "l"), ("r", "n"), ("o", "0"), ("t", "l")]
+
+
+def ocr(rng: random.Random, word: str) -> str:
+    hits = [(a, b) for a, b in OCR if a in word]
+    if not hits:
+        return word
+    a, b = rng.choice(hits)
+    return word.replace(a, b, 1)
+
+
+def near(rng: random.Random):
+    out = []
+    for _ in range(NEAR):
+        roll = rng.random()
+        p = person(rng)
+        if roll < 0.3:                                             # a real name against its neighbour
+            x, y = rng.choice(NAME_PAIRS)
+            if rng.random() < 0.5:
+                x, y = y, x
+            rest = p["words"][1:]
+            a = " ".join([x] + rest)
+            b = " ".join([y] + rest)
+            if rng.random() < 0.3:
+                a = rng.choice(["smt", "sri", "kum", "mr", "ms"]) + " " + a
+            out.append((a.title() if rng.random() < 0.5 else a.upper(), b))
+        elif roll < 0.5:                                           # a misread by OCR
+            a = render(rng, p, 0)
+            out.append((a, " ".join(ocr(rng, w) for w in a.split())))
+        elif roll < 0.65:                                          # spacing inside or between words
+            a = render(rng, p, 0)
+            w = a.split()
+            k = rng.randrange(len(w))
+            if len(w[k]) > 5 and rng.random() < 0.5:
+                cut = rng.randrange(2, len(w[k]) - 2)
+                w[k] = w[k][:cut] + " " + w[k][cut:]
+            elif len(w) > 1:
+                w = ["".join(w[:2])] + w[2:]
+            out.append((a, " ".join(w)))
+        elif roll < 0.75:                                          # a title fused to the name, or Kumari as a title
+            given = p["words"][0]
+            t = rng.choice(["sri", "shri", "kumari", "smt"])
+            out.append((f"{t}{given} {' '.join(p['words'][1:])}", f"{t} {' '.join(p['words'])}"))
+        elif roll < 0.85:                                          # one owner against a long list
+            people = [person(rng) for _ in range(rng.randint(5, 14))]
+            a = owners(rng, people, 0.2)
+            out.append((a, render(rng, rng.choice(people), 0.3)))
+        else:                                                      # a slip and an OCR misread together
+            a = render(rng, p, 0)
+            out.append((a, ocr(rng, render(rng, p, 0.5))))
+    return out
+
+
 def mixed(rng: random.Random):
     """Mixed-script pairs: a name of 1 to 3 Kannada words against an English rendering of it (with
     slips, other words or initials), or against a different name."""
@@ -350,13 +556,14 @@ def mixed(rng: random.Random):
 def result(a: str, b: str, mode: str) -> dict:
     r = match(a, b, mode)
     return {"score": r.score, "band": r.band, "reasons": r.reasons, "left": r.left, "right": r.right,
-            "owners": r.owners, "partial": r.partial, "owners_a": r.owners_a, "owners_b": r.owners_b}
+            "owners": r.owners, "partial": r.partial, "owners_a": r.owners_a, "owners_b": r.owners_b,
+            "accepted": {level: match(a, b, mode, level).accepted for level in ACCEPT_LEVELS}}
 
 
 def cases() -> list[str]:
     rng = random.Random(SEED)
     lines = []
-    for a, b in HAND + generated(rng) + mixed(rng):
+    for a, b in HAND + generated(rng) + mixed(rng) + near(rng):
         for mode in MODES:
             lines.append(json.dumps({"a": a, "b": b, "owners": mode, "expected": result(a, b, mode)}, ensure_ascii=False))
     return lines
